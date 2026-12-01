@@ -1,0 +1,46 @@
+name: Atlas desktop candidate
+on:
+  push:
+    branches: [feature/cross-platform]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: gcc --version
+      - run: go mod tidy
+      - run: go test -tags cli ./...
+      - run: go test -tags fyne ./...
+      - name: Build desktop and CLI
+        shell: bash
+        run: |
+          mkdir -p dist
+          export CGO_ENABLED=1
+          if [ "$RUNNER_OS" = Windows ]; then
+            go build -tags fyne -trimpath -ldflags="-H windowsgui -s -w" -o dist/GeoFlip.exe .
+            CGO_ENABLED=0 go build -tags cli -trimpath -o dist/geoflip-cli.exe .
+          else
+            go build -tags fyne -trimpath -o dist/GeoFlip .
+            CGO_ENABLED=0 go build -tags cli -trimpath -o dist/geoflip-cli .
+          fi
+          cp README.md dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GeoFlip-Atlas-${{ runner.os }}-${{ runner.arch }}
+          path: dist/
